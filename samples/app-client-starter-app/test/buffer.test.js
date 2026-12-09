@@ -36,6 +36,46 @@ test('post input is always draft-only and adds service metadata', () => {
   assert.deepEqual(input.assets, [{ image: { url: 'https://cdn.example.test/photo.jpg' } }])
 })
 
+test('a YouTube post always carries the title, category and type it needs', () => {
+  const input = buildPostInput({
+    channelId: 'channel-1',
+    service: 'youtube',
+    text: 'My title\nThe description',
+    mediaUrl: 'https://cdn.example.test/clip.mp4',
+  })
+  assert.deepEqual(input.metadata, { youtube: { title: 'My title', categoryId: '22', type: 'short' } })
+  assert.deepEqual(input.assets, [{ video: { url: 'https://cdn.example.test/clip.mp4' } }])
+})
+
+test('optional video settings reach the post input', () => {
+  const youtube = buildPostInput({
+    channelId: 'channel-1',
+    service: 'youtube',
+    text: 'A long video',
+    mediaUrl: 'https://cdn.example.test/clip.mp4',
+    video: { youtubeType: 'regularVideo', youtubeCategoryId: 27, thumbnailOffset: 1500 },
+  })
+  assert.deepEqual(youtube.metadata.youtube, { title: 'A long video', categoryId: '27', type: 'regularVideo' })
+  // YouTube does not support a thumbnail frame, so the offset is left out.
+  assert.deepEqual(youtube.assets, [{ video: { url: 'https://cdn.example.test/clip.mp4' } }])
+
+  const instagram = buildPostInput({
+    channelId: 'channel-1',
+    service: 'instagram',
+    text: 'Hello',
+    mediaUrl: 'https://cdn.example.test/clip.mp4',
+    video: { thumbnailOffset: 1500 },
+  })
+  assert.deepEqual(instagram.metadata, { instagram: { type: 'reel', shouldShareToFeed: true } })
+  assert.deepEqual(instagram.assets, [{ video: { url: 'https://cdn.example.test/clip.mp4', metadata: { thumbnailOffset: 1500 } } }])
+})
+
+test('invalid video settings are rejected before reaching Buffer', () => {
+  const base = { channelId: 'channel-1', text: 'Hello', mediaUrl: 'https://cdn.example.test/clip.mp4' }
+  assert.throws(() => buildPostInput({ ...base, service: 'youtube', video: { youtubeType: 'reel' } }), /youtubeType must be one of/)
+  assert.throws(() => buildPostInput({ ...base, service: 'tiktok', video: { thumbnailOffset: 1.5 } }), /thumbnailOffset must be/)
+})
+
 test('token responses map to an access token and a refresh token', async () => {
   const originalFetch = globalThis.fetch
   globalThis.fetch = async () => new Response(JSON.stringify({

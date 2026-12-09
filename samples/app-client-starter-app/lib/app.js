@@ -143,7 +143,7 @@ app.get('/api/channels', wrap(async (req, res) => {
 
 // The one feature: add a post to a channel's queue.
 app.post('/api/posts', wrap(async (req, res) => {
-  const { channelId, organizationId, text, mediaUrl } = req.body || {}
+  const { channelId, organizationId, text, mediaUrl, video } = req.body || {}
   if (!channelId) throw new HttpError(400, 'channelId is required')
   if (!organizationId) throw new HttpError(400, 'organizationId is required')
   if (!text?.trim()) throw new HttpError(400, 'text is required')
@@ -151,6 +151,10 @@ app.post('/api/posts', wrap(async (req, res) => {
   // public and served over https.
   if (mediaUrl?.trim() && !/^https:\/\//i.test(mediaUrl.trim())) {
     throw new HttpError(400, 'mediaUrl must be a public https URL')
+  }
+  // Optional video settings; buildPostInput() lists them and checks each one.
+  if (video != null && (typeof video !== 'object' || Array.isArray(video))) {
+    throw new HttpError(400, 'video must be an object')
   }
 
   // `service` controls required metadata, so do not trust it from the browser.
@@ -164,6 +168,7 @@ app.post('/api/posts', wrap(async (req, res) => {
       service: channel.service,
       text: text.trim(),
       mediaUrl: mediaUrl?.trim() || null,
+      video: video ?? {},
     }),
   })).createPost
 
