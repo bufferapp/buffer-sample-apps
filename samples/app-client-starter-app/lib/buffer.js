@@ -241,23 +241,54 @@ const METADATA_FIELD = { googlebusiness: 'google' }
 
 const VIDEO_EXTENSIONS = ['.mp4', '.mov', '.m4v', '.webm']
 
-// One hosted URL becomes one asset. Whether it is an image or a video changes
-// how the networks treat it, and the extension is all there is to go on.
-function assetsFor(mediaUrl) {
-  if (!mediaUrl) return []
+// Whether a hosted file is an image or a video changes how the networks treat
+// it, and the extension is all there is to go on.
+function isVideoUrl(mediaUrl) {
+  if (!mediaUrl) return false
   const path = new URL(mediaUrl).pathname.toLowerCase()
-  const isVideo = VIDEO_EXTENSIONS.some((extension) => path.endsWith(extension))
-  return [isVideo ? { video: { url: mediaUrl } } : { image: { url: mediaUrl } }]
+  return VIDEO_EXTENSIONS.some((extension) => path.endsWith(extension))
 }
+
+// Networks don't take a custom thumbnail image, and the API rejects a video
+// that sets `thumbnailUrl`. Pick a frame of the video instead, in milliseconds
+// from the start. Only these services support it.
+const THUMBNAIL_OFFSET_SERVICES = ['instagram', 'tiktok', 'pinterest']
+
+// One hosted URL becomes one asset.
+function assetsFor(mediaUrl, service, { thumbnailOffset } = {}) {
+  if (!mediaUrl) return []
+  if (!isVideoUrl(mediaUrl)) return [{ image: { url: mediaUrl } }]
+
+  const video = { url: mediaUrl }
+  if (thumbnailOffset !== undefined) {
+    if (!Number.isInteger(thumbnailOffset) || thumbnailOffset < 0) {
+      throw new HttpError(400, 'thumbnailOffset must be a whole number of milliseconds')
+    }
+    if (THUMBNAIL_OFFSET_SERVICES.includes(service)) video.metadata = { thumbnailOffset }
+  }
+  return [{ video }]
+}
+
+// YouTube's `title` and `categoryId` are nullable in the schema, yet the API
+// reference marks both "required on create". 22 is People & Blogs; the
+// reference lists the other category IDs.
+const YOUTUBE_DEFAULT_CATEGORY_ID = '22'
+const YOUTUBE_TYPES = ['short', 'regularVideo']
 
 // Assembles CreatePostInput. Two of its required fields are easy to miss:
 // `assets` and `needsApproval` are non-null in the schema, so the mutation
 // fails validation without them even when there is nothing to put there.
-export function buildPostInput({ channelId, service, text, mediaUrl }) {
+//
+// `video` holds optional settings for a video post. Leave any of them out to
+// keep the default:
+//   thumbnailOffset    cover frame in ms (Instagram, TikTok and Pinterest)
+//   youtubeType        'short' (default) or 'regularVideo'
+//   youtubeCategoryId  a YouTube category ID, such as '27' for Education
+export function buildPostInput({ channelId, service, text, mediaUrl, video = {} }) {
   const input = {
     channelId,
     text,
-    assets: assetsFor(mediaUrl),
+    assets: assetsFor(mediaUrl, service, video),
     needsApproval: false,
     mode: 'addToQueue',      // next free slot in the channel's queue
     schedulingType: 'automatic',
@@ -265,8 +296,19 @@ export function buildPostInput({ channelId, service, text, mediaUrl }) {
   }
 
   const fields = { ...REQUIRED_METADATA[service] }
-  // YouTube shows a title rather than the caption, so it gets the first line.
-  if (service === 'youtube') fields.title = text.split('\n')[0].slice(0, 100)
+  // A video in the Instagram feed is a Reel.
+  if (service === 'instagram' && isVideoUrl(mediaUrl)) fields.type = 'reel'
+
+  if (service === 'youtube') {
+    // YouTube shows a title rather than the caption, so it gets the first line.
+    fields.title = text.split('\n')[0].slice(0, 100)
+    fields.categoryId = String(video.youtubeCategoryId ?? YOUTUBE_DEFAULT_CATEGORY_ID)
+    // Optional today and defaults to short, but Buffer says it will become required.
+    fields.type = video.youtubeType ?? 'short'
+    if (!YOUTUBE_TYPES.includes(fields.type)) {
+      throw new HttpError(400, `youtubeType must be one of: ${YOUTUBE_TYPES.join(', ')}`)
+    }
+  }
 
   if (Object.keys(fields).length) {
     input.metadata = { [METADATA_FIELD[service] || service]: fields }
