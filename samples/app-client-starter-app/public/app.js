@@ -112,14 +112,15 @@ $('form').addEventListener('submit', async (event) => {
   submit.textContent = 'Working…'
 
   try {
+    const draft = {
+      channelId: $('channel').value,
+      organizationId: $('organization').value,
+      text: $('text').value,
+      mediaUrl: $('media').value,
+    }
     const { post } = await api('/api/posts', {
       method: 'POST',
-      body: JSON.stringify({
-        channelId: $('channel').value,
-        organizationId: $('organization').value,
-        text: $('text').value,
-        mediaUrl: $('media').value,
-      }),
+      body: JSON.stringify(draft),
     })
 
     result.className = 'result ok'
@@ -131,8 +132,17 @@ $('form').addEventListener('submit', async (event) => {
     link.rel = 'noopener noreferrer'
     link.textContent = 'Open Buffer'
     setMessage(result, ['A post draft is created.', details, link])
-    $('text').value = ''
-    $('media').value = ''
+
+    // The user may have started another draft while the request was in flight.
+    if (
+      $('channel').value === draft.channelId &&
+      $('organization').value === draft.organizationId &&
+      $('text').value === draft.text &&
+      $('media').value === draft.mediaUrl
+    ) {
+      $('text').value = ''
+      $('media').value = ''
+    }
   } catch (err) {
     result.className = 'result bad'
     result.textContent = err.message
